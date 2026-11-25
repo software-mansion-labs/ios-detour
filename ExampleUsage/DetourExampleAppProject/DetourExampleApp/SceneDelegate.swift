@@ -1,6 +1,7 @@
 import UIKit
 import SwiftUI
 import Detour
+import DetourExperiments
 import os
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -21,6 +22,12 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         options connectionOptions: UIScene.ConnectionOptions
     ) {
         guard let windowScene = scene as? UIWindowScene else { return }
+
+        DetourExperiments.shared.start(config: DemoExperiments.config(apiKey: detourConfig.apiKey, appID: detourConfig.appID))
+        if let url = connectionOptions.urlContexts.first?.url {
+            // Debug builds only: ?detour_experiments_force=<key>:<A-Z> forces a variant.
+            DetourExperiments.shared.handleURL(url)
+        }
 
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UIHostingController(
@@ -48,6 +55,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     // Custom scheme, e.g. <YOUR_CUSTOM_SCHEME>://product/42
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
         guard let url = URLContexts.first?.url else { return }
+        DetourExperiments.shared.handleURL(url)
 
         Task { @MainActor in
             let result = await Detour.shared.processLink(url, config: detourConfig)

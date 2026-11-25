@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A4CFC2D12F4779EA007F84E5 /* Detour in Frameworks */ = {isa = PBXBuildFile; productRef = A4CFC2D02F4779EA007F84E5 /* Detour */; };
+		A4CFC2E12F477A0B007F84E5 /* DetourExperiments in Frameworks */ = {isa = PBXBuildFile; productRef = A4CFC2E02F477A0B007F84E5 /* DetourExperiments */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -72,6 +73,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A4CFC2D12F4779EA007F84E5 /* Detour in Frameworks */,
+				A4CFC2E12F477A0B007F84E5 /* DetourExperiments in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -143,6 +145,7 @@
 			name = DetourExampleApp;
 			packageProductDependencies = (
 				A4CFC2D02F4779EA007F84E5 /* Detour */,
+				A4CFC2E02F477A0B007F84E5 /* DetourExperiments */,
 			);
 			productName = DetourExampleApp;
 			productReference = A4D1E0EE2EDDACAA004FA209 /* DetourExampleApp.app */;
@@ -627,6 +630,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A4CFC2D22F477A0B007F84E5 /* XCLocalSwiftPackageReference "../.." */;
 			productName = Detour;
+		};
+		A4CFC2E02F477A0B007F84E5 /* DetourExperiments */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A4CFC2D22F477A0B007F84E5 /* XCLocalSwiftPackageReference "../.." */;
+			productName = DetourExperiments;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
