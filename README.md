@@ -281,6 +281,86 @@ Detour.shared.unmountAnalytics()
 
 See the [analytics docs](https://detour.swmansion.com/docs/) for the full event list and retention tracking setup.
 
+## Experiments and feature flags
+
+`DetourExperiments` runs A/B/n experiments and feature flags from the remote config you set up in the Detour dashboard. It is a separate product of this package, so apps that do not use it do not ship it.
+
+- **Swift Package Manager:** add the `DetourExperiments` product to your app target next to `Detour`.
+- **CocoaPods:** add `pod 'DetourExperiments'` with the same version as `pod 'Detour'`.
+
+It reads the device ID through `Detour.deviceID()`, so both SDKs send the same ID for one device and outcomes join their exposures. Detour is the only SDK that writes that ID.
+
+### Declare and start
+
+Declare each experiment and flag once, with the same keys as in the dashboard. `A` is the control variant of an experiment, and the "off" variant of a flag.
+
+```swift
+import DetourExperiments
+
+enum Experiments {
+    static let paywallCopy = DetourExperiment(
+        key: "paywall_copy",
+        variants: ["A", "B"],
+        metrics: ["purchase"],
+        payloads: ["B": ["title": .string("Unlock everything")]]
+    )
+    static let newCheckout = DetourFlag(key: "new_checkout")
+}
+
+DetourExperiments.shared.start(config: DetourExperimentsConfig(
+    apiKey: "<YOUR_DETOUR_API_KEY>",
+    appID: "<YOUR_DETOUR_APP_ID>",
+    registry: [Experiments.paywallCopy, Experiments.newCheckout]
+))
+```
+
+Call `start(config:)` once, as early in the launch as you can, for example next to `resolveInitialLink`.
+
+### Read variants
+
+```swift
+let paywall = DetourExperiments.shared.experiment(Experiments.paywallCopy)
+switch paywall.variant {
+case "B": showPaywall(title: paywall.payload?["title"]?.stringValue)
+default: showPaywall(title: nil)
+}
+
+if DetourExperiments.shared.flag(Experiments.newCheckout).isEnabled {
+    showNewCheckout()
+}
+
+// When the user converts:
+paywall.logOutcome("purchase", value: 9.99)
+```
+
+- The variants of a launch are fixed once its session starts, so a variant never changes in front of the user. A newer remote config, fetched at launch and whenever the app comes back to the foreground, takes effect from the next cold start.
+- On the first launch the session waits for the remote config for up to `firstLaunchTimeout` (0.4 s by default). Until then every result is a default, with `isResolved == false`. To hold a splash screen until the variants are known, observe `DetourExperiments.shared.isReady` (it is `@Published`) or `await DetourExperiments.shared.waitUntilReady()`.
+- An exposure is logged the first time you read a result, once per launch for each assignment. Pass `exposure: .manual` to log it yourself with `result.logExposure()`. Only devices in a variant group log one: no exposure is sent for a default, a paused experiment, or a device outside the audience or the rollout.
+- Outcomes are Detour App Events: a metric name must match `^[a-z0-9_]{1,64}$`, `value` must be finite and `step` an integer from 1 to 50.
+- Exposures and outcomes are stored until they are sent. Up to 500 of them are kept, for up to 7 days, and failed sends are retried with backoff, honouring `Retry-After`.
+
+### Consent
+
+Pass `enabled: false` until the user consents. Every experiment then returns its control variant and every flag its default, and nothing is stored, fetched or sent.
+
+```swift
+DetourExperiments.shared.setEnabled(true) // the user consented
+
+// The user withdrew consent:
+DetourExperiments.shared.setEnabled(false)
+await DetourExperiments.shared.clearData()
+```
+
+`clearData()` drops the queued exposures and outcomes and the cached remote config. The device ID stays, as the Detour SDK owns it.
+
+### Debug builds
+
+In debug builds only:
+
+- `overrides: ["paywall_copy": "B"]` in `DetourExperimentsConfig` forces a variant.
+- A link such as `myapp://home?detour_experiments_force=paywall_copy:B` forces one too, if you pass the link to `DetourExperiments.shared.handleURL(_:)` from your URL handlers. The parameter may repeat.
+- Events are sent marked as development events. Pass `devEvents: false` to drop them instead.
+
 ## Types
 
 ### DetourConfig
@@ -369,7 +449,7 @@ public enum LinkProcessingMode: String {
 
 ## Example project
 
-Two ready-to-run examples cover deferred links, Universal Links, and custom scheme links:
+Two ready-to-run examples cover deferred links, Universal Links, custom scheme links, and an experiment and a flag:
 
 - [`ExampleUsage/DetourExampleAppProject`](./ExampleUsage/DetourExampleAppProject): UIKit with a SceneDelegate
 - [`ExampleUsage/DetourSwiftUIExampleProject`](./ExampleUsage/DetourSwiftUIExampleProject): SwiftUI app lifecycle
@@ -390,6 +470,8 @@ Detour bundles a `PrivacyInfo.xcprivacy` manifest, copied into your app by both 
 | `ProductInteraction` | Event names from `logEvent` / `logRetention`, plus universal-link opens (link URL, its query parameters, app version, OS version, device model). |
 | `OtherUserContent` | A web URL extracted from the clipboard, read on first launch (and again after `resetSession(allowDeferredRetry: true)`). Only the URL is sent — any text copied along with it is discarded on device, and a clipboard holding no web URL sends nothing. Not read at all when `shouldUseClipboard: false`. |
 | `OtherDataTypes` | Deferred-matching fingerprint, sent on first launch (and again after `resetSession(allowDeferredRetry: true)`): device model, OS version, screen size and scale, locales, timezone, user agent. |
+
+`DetourExperiments` bundles its own manifest with the same `UserDefaults` reason. It stores the cached remote config and the queued events under its own keys, and sends `DeviceID` and `ProductInteraction` data: exposures and outcomes with the experiment key, variant, app version, OS version and locale.
 
 Every collected type is declared as not linked to the user and not used for tracking. Xcode includes the manifest in the Privacy Report it generates when you archive (Xcode → Organizer → right-click your archive → *Generate Privacy Report*).
 
