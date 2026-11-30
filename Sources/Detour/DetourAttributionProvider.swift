@@ -12,10 +12,15 @@ public protocol DetourAttributionProvider: AnyObject, Sendable {
     /// The IDFA, or `nil` when the user did not allow tracking. The SDK sends it only with consent
     /// to `DetourPurpose.adNetworkSharing`.
     func advertisingID() -> String?
+    /// The IDFV, or `nil` when the app turned it off. Throws while iOS does not have it yet (after a
+    /// restart, before the first unlock), so the SDK keeps the IDFV the server has. The SDK sends it
+    /// only with consent to `DetourPurpose.attribution` and when the Detour server turns it on.
+    @MainActor func vendorID() throws -> String?
 }
 
 extension DetourAttributionProvider {
     public func advertisingID() -> String? { nil }
+    @MainActor public func vendorID() throws -> String? { nil }
 }
 
 /// A response to a GET that sends the last `ETag` as `If-None-Match`.
@@ -173,9 +178,10 @@ enum AttributionMode {
     // PROVISIONAL: each identifier is read only once the Detour server turns it on for the app, so a
     // legal answer that comes later changes a flag, not the SDK.
     static let readAdvertisingIDFlag = "read_advertising_id"
+    static let readIDFVFlag = "read_idfv"
 
-    // The advertising ID is only for postbacks to ad networks, so it needs that purpose, not
-    // attribution. `config` is nil before the first `sdk/config` answer, when the flags are not known.
+    // An `mmp` request already has consent to attribution, which the IDFV needs. The advertising ID
+    // is only for postbacks to ad networks, so it needs that purpose too. `config` is nil before the first `sdk/config` answer, when the flags are not known.
     static func deviceIdentifiers(for sdkPackage: SdkPackage, adNetworkSharing: GateDecision, config: SdkConfig?) -> DeviceIdentifiers {
         guard sdkPackage == .mmp, let provider else { return .none }
         var identifiers = DeviceIdentifiers.none
@@ -186,6 +192,18 @@ enum AttributionMode {
             break
         case .unknown:
             identifiers.unknownFields.insert(DeviceIdentifiers.advertisingIDField)
+        }
+        switch readDecision(flag: readIDFVFlag, gate: .send, config: config) {
+        case .read:
+            do {
+                identifiers.idfv = try provider.vendorID()
+            } catch {
+                identifiers.unknownFields.insert(DeviceIdentifiers.idfvField)
+            }
+        case .skip:
+            break
+        case .unknown:
+            identifiers.unknownFields.insert(DeviceIdentifiers.idfvField)
         }
         return identifiers
     }

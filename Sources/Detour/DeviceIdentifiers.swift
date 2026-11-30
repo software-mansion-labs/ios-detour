@@ -14,8 +14,10 @@ struct AdvertisingID: Codable, Equatable {
 /// The identifiers the SDK may send now, after the consent gate and the provider's own checks.
 struct DeviceIdentifiers: Equatable {
     static let advertisingIDField = "advertising_id"
+    static let idfvField = "idfv"
 
     var advertisingID: AdvertisingID?
+    var idfv: String?
     /// Fields the SDK cannot know now (the gate waits, no `sdk/config` yet), so the server keeps
     /// what it has. A field that is nil and not listed here is known to be absent and is cleared.
     var unknownFields: Set<String> = []
@@ -28,6 +30,7 @@ struct DeviceIdentifiers: Equatable {
         encoder.outputFormatting = .sortedKeys
         var fields: [String: Data] = [:]
         fields[Self.advertisingIDField] = advertisingID.flatMap { try? encoder.encode($0) }
+        fields[Self.idfvField] = idfv.flatMap { try? encoder.encode($0) }
         return fields
     }
 }
