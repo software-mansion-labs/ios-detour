@@ -17,49 +17,69 @@ final class DeviceIdentifiersTests: XCTestCase {
         AttributionMode.register(nil)
     }
 
-    func testTheAdvertisingIDNeedsConsentToSharingWithAdNetworks() {
+    private let flagOn = SdkConfig(schemaVersion: 1, consentGateDefaults: [:], featureFlags: ["read_advertising_id": true])
+    private let flagOff = SdkConfig(schemaVersion: 1, consentGateDefaults: [:])
+
+    func testTheAdvertisingIDNeedsConsentToSharingWithAdNetworksAndTheServerFlag() {
         AttributionMode.register(Provider())
 
-        XCTAssertEqual(AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .send, isIDFVOn: false).advertisingID, idfa)
-        XCTAssertNil(AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .wait, isIDFVOn: false).advertisingID)
-        XCTAssertNil(AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .drop, isIDFVOn: false).advertisingID)
+        XCTAssertEqual(AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .send, config: flagOn).advertisingID, idfa)
+        XCTAssertEqual(AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .drop, config: flagOn), .none)
+        XCTAssertEqual(AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .send, config: flagOff), .none)
+    }
+
+    func testAnAnswerNotKnownYetKeepsTheAdvertisingIDOnTheServer() {
+        AttributionMode.register(Provider())
+
+        let waiting = AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .wait, config: flagOn)
+        let noConfig = AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .send, config: nil)
+        for identifiers in [waiting, noConfig] {
+            XCTAssertNil(identifiers.advertisingID)
+            XCTAssertEqual(identifiers.unknownFields, ["advertising_id"])
+        }
     }
 
     func testCoreSendsNoIdentifiers() {
         AttributionMode.register(Provider())
 
-        XCTAssertEqual(AttributionMode.deviceIdentifiers(for: .core, adNetworkSharing: .send, isIDFVOn: true), .none)
+        XCTAssertEqual(AttributionMode.deviceIdentifiers(for: .core, adNetworkSharing: .send, config: flagOn), .none)
     }
 
     func testTheIDFVNeedsTheServerFlagButNotSharingWithAdNetworks() {
         AttributionMode.register(Provider())
 
+        let idfvOn = SdkConfig(schemaVersion: 1, consentGateDefaults: [:], featureFlags: ["read_idfv": true])
         XCTAssertEqual(
-            AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .drop, isIDFVOn: true).idfv,
+            AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .drop, config: idfvOn).idfv,
             "0f3c2b1a-1111-4222-8333-944455556666"
         )
-        XCTAssertNil(AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .send, isIDFVOn: false).idfv)
+        XCTAssertNil(AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .send, config: flagOn).idfv)
     }
 
     func testTheIDFVGoesAsAString() throws {
         let fields = DeviceIdentifiersReporter.changes(
             current: DeviceIdentifiers(idfv: "0f3c2b1a-1111-4222-8333-944455556666").encodedFields,
+            unknown: [],
             sentHashes: [:]
         ).fields
         XCTAssertEqual(fields["idfv"] as? String, "0f3c2b1a-1111-4222-8333-944455556666")
     }
 
     func testOnlyChangedFieldsGoOutAndAGoneValueIsCleared() throws {
-        let first = DeviceIdentifiersReporter.changes(current: DeviceIdentifiers(advertisingID: idfa).encodedFields, sentHashes: [:])
+        let first = DeviceIdentifiersReporter.changes(current: DeviceIdentifiers(advertisingID: idfa).encodedFields, unknown: [], sentHashes: [:])
         let sentField = try XCTUnwrap(first.fields["advertising_id"] as? [String: String])
         XCTAssertEqual(sentField, ["id": idfa.id, "type": "idfa"])
 
-        let unchanged = DeviceIdentifiersReporter.changes(current: DeviceIdentifiers(advertisingID: idfa).encodedFields, sentHashes: first.hashes)
+        let unchanged = DeviceIdentifiersReporter.changes(current: DeviceIdentifiers(advertisingID: idfa).encodedFields, unknown: [], sentHashes: first.hashes)
         XCTAssertTrue(unchanged.fields.isEmpty)
 
-        let withdrawn = DeviceIdentifiersReporter.changes(current: DeviceIdentifiers.none.encodedFields, sentHashes: first.hashes)
+        let withdrawn = DeviceIdentifiersReporter.changes(current: [:], unknown: [], sentHashes: first.hashes)
         XCTAssertTrue(withdrawn.fields["advertising_id"] is NSNull)
         XCTAssertTrue(withdrawn.hashes.isEmpty)
+
+        let notKnown = DeviceIdentifiersReporter.changes(current: [:], unknown: ["advertising_id"], sentHashes: first.hashes)
+        XCTAssertTrue(notKnown.fields.isEmpty)
+        XCTAssertEqual(notKnown.hashes, first.hashes)
     }
 
     func testAnAnsweredStateIsNotSentAgainButAFailedOneIs() async throws {
@@ -75,7 +95,8 @@ final class DeviceIdentifiersTests: XCTestCase {
             send: { body in
                 bodies.append(body)
                 return answer
-            }
+            },
+            isActive: { false }
         )
 
         reporter.sync()
@@ -93,6 +114,60 @@ final class DeviceIdentifiersTests: XCTestCase {
         XCTAssertEqual(bodies.count, 3)
     }
 
+    func testAFailedSendIsTriedAgainWhileTheAppIsOnTheScreenAndStopsOnceAnswered() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "DeviceIdentifiersRetryTests"))
+        defaults.removePersistentDomain(forName: "DeviceIdentifiersRetryTests")
+        var answers = [false, true]
+        var sendCount = 0
+        let reporter = DeviceIdentifiersReporter(
+            defaults: defaults,
+            canSend: { true },
+            current: { DeviceIdentifiers(advertisingID: self.idfa) },
+            deviceID: { "device" },
+            send: { _ in
+                sendCount += 1
+                return answers.isEmpty ? true : answers.removeFirst()
+            },
+            isActive: { true },
+            retryDelays: [10_000_000, 10_000_000, 10_000_000]
+        )
+
+        reporter.sync()
+        try await Task.sleep(nanoseconds: 200_000_000)
+
+        XCTAssertEqual(sendCount, 2)
+    }
+
+    func testNoRetryOffTheScreenOrAfterTheAppLeftIt() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "DeviceIdentifiersNoRetryTests"))
+        defaults.removePersistentDomain(forName: "DeviceIdentifiersNoRetryTests")
+        var isActive = false
+        var sendCount = 0
+        let reporter = DeviceIdentifiersReporter(
+            defaults: defaults,
+            canSend: { true },
+            current: { DeviceIdentifiers(advertisingID: self.idfa) },
+            deviceID: { "device" },
+            send: { _ in
+                sendCount += 1
+                return false
+            },
+            isActive: { isActive },
+            retryDelays: [50_000_000]
+        )
+
+        reporter.sync()
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(sendCount, 1)
+
+        isActive = true
+        reporter.startVisit()
+        await Task.yield()
+        reporter.stopRetries()
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertEqual(sendCount, 2)
+    }
+
     func testWhatTheFirstMatchCarriedIsNotSentAgain() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "DeviceIdentifiersMatchTests"))
         defaults.removePersistentDomain(forName: "DeviceIdentifiersMatchTests")
@@ -106,7 +181,8 @@ final class DeviceIdentifiersTests: XCTestCase {
             send: { body in
                 bodies.append(body)
                 return true
-            }
+            },
+            isActive: { false }
         )
 
         reporter.markSent(current, deviceID: "device")

@@ -14,7 +14,7 @@ public class Detour {
     private var killSwitchReporter: KillSwitchReporter?
     private var deviceIdentifiersReporter: DeviceIdentifiersReporter?
     private var isDeferredMatchInFlight = false
-    private var becomeActiveObserver: NSObjectProtocol?
+    private var appStateObservers: [NSObjectProtocol] = []
     private var userIdValidator: (@Sendable (String) -> Bool)?
     private let tag = "Detour"
 
@@ -91,14 +91,19 @@ public class Detour {
             deviceID: { InstallStore.shared.deviceID },
             send: { fields in
                 await SdkNetwork.sendDeviceIdentifiers(fields, config: config, sdkPackage: .mmp)
-            }
+            },
+            isActive: { UIApplication.shared.applicationState == .active }
         )
-        // Also after the ATT prompt closes: the app becomes active again with the new status.
-        becomeActiveObserver = NotificationCenter.default.addObserver(
-            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.deviceIdentifiersReporter?.sync() }
-        }
+        let center = NotificationCenter.default
+        appStateObservers = [
+            // Also after the ATT prompt closes: the app becomes active again with the new status.
+            center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.deviceIdentifiersReporter?.startVisit() }
+            },
+            center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.deviceIdentifiersReporter?.stopRetries() }
+            },
+        ]
     }
 
     // Once per launch, so a value changed on the server reaches the app on its next launch.

@@ -44,9 +44,10 @@ struct SdkConfig: Equatable {
         featureFlags = response.feature_flags ?? [:]
     }
 
-    init(schemaVersion: Int, consentGateDefaults: [String: ConsentGateDefault]) {
+    init(schemaVersion: Int, consentGateDefaults: [String: ConsentGateDefault], featureFlags: [String: Bool] = [:]) {
         self.schemaVersion = schemaVersion
         self.consentGateDefaults = consentGateDefaults
+        self.featureFlags = featureFlags
     }
 }
 
