@@ -13,7 +13,12 @@ struct AdvertisingID: Codable, Equatable {
 
 /// The identifiers the SDK may send now, after the consent gate and the provider's own checks.
 struct DeviceIdentifiers: Equatable {
+    static let advertisingIDField = "advertising_id"
+
     var advertisingID: AdvertisingID?
+    /// Fields the SDK cannot know now (the gate waits, no `sdk/config` yet), so the server keeps
+    /// what it has. A field that is nil and not listed here is known to be absent and is cleared.
+    var unknownFields: Set<String> = []
 
     static let none = DeviceIdentifiers()
 
@@ -22,14 +27,15 @@ struct DeviceIdentifiers: Equatable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         var fields: [String: Data] = [:]
-        fields["advertising_id"] = advertisingID.flatMap { try? encoder.encode($0) }
+        fields[Self.advertisingIDField] = advertisingID.flatMap { try? encoder.encode($0) }
         return fields
     }
 }
 
 /// Sends identifiers that appear, change or go away after the first deferred match to
 /// `sdk/device-identifiers`. One request at a time; a field goes out only when it differs from
-/// what the server last answered for, so most launches send nothing.
+/// what the server last answered for, so most launches send nothing. A send that failed is tried
+/// again while the app stays on the screen.
 @MainActor
 final class DeviceIdentifiersReporter {
     typealias Send = (_ body: [String: Any]) async -> Bool
@@ -43,26 +49,39 @@ final class DeviceIdentifiersReporter {
 
     private static let key = "Detour_sentDeviceIdentifiers"
 
+    // The backend waits for a late IDFA only for a while before the install postback, so a failed
+    // send is tried again on this visit, with a growing gap, about 2 min in all. The next visit
+    // starts again.
+    static let retryDelays: [UInt64] = [2, 4, 8, 16, 32, 64].map { $0 * 1_000_000_000 }
+
     private let defaults: UserDefaults
     private let canSend: () -> Bool
     private let current: () -> DeviceIdentifiers
     private let deviceID: () -> String
     private let send: Send
+    private let isActive: () -> Bool
+    private let retryDelays: [UInt64]
     private var isSending = false
     private var needsAnotherSync = false
+    private var retryCount = 0
+    private var retryTask: Task<Void, Never>?
 
     init(
         defaults: UserDefaults = .standard,
         canSend: @escaping () -> Bool,
         current: @escaping () -> DeviceIdentifiers,
         deviceID: @escaping () -> String,
-        send: @escaping Send
+        send: @escaping Send,
+        isActive: @escaping () -> Bool,
+        retryDelays: [UInt64] = DeviceIdentifiersReporter.retryDelays
     ) {
         self.defaults = defaults
         self.canSend = canSend
         self.current = current
         self.deviceID = deviceID
         self.send = send
+        self.isActive = isActive
+        self.retryDelays = retryDelays
     }
 
     // After the first match, so the server has the install to attach them to; only as `mmp`,
@@ -79,7 +98,10 @@ final class DeviceIdentifiersReporter {
         guard canSend() else { return }
         let deviceID = deviceID()
         let sentHashes = loadSent(deviceID: deviceID)
-        let (fields, hashes) = Self.changes(current: current().encodedFields, sentHashes: sentHashes)
+        let identifiers = current()
+        let (fields, hashes) = Self.changes(
+            current: identifiers.encodedFields, unknown: identifiers.unknownFields, sentHashes: sentHashes
+        )
         guard !fields.isEmpty else { return }
 
         isSending = true
@@ -87,28 +109,57 @@ final class DeviceIdentifiersReporter {
         body["device_id"] = deviceID
         Task {
             // Stored also after a rejection, so a value the server will not take is not sent on every launch.
-            if await send(body) {
+            let isAnswered = await send(body)
+            if isAnswered {
                 save(Sent(deviceID: deviceID, hashes: hashes))
             }
             isSending = false
             if needsAnotherSync {
                 needsAnotherSync = false
                 sync()
+            } else if !isAnswered {
+                retryLater()
             }
+        }
+    }
+
+    /// Called when the app comes to the screen: retries start again from the first delay.
+    func startVisit() {
+        retryCount = 0
+        sync()
+    }
+
+    /// Called when the app leaves the screen.
+    func stopRetries() {
+        retryTask?.cancel()
+        retryTask = nil
+    }
+
+    private func retryLater() {
+        guard retryTask == nil, isActive(), retryCount < retryDelays.count else { return }
+        let delay = retryDelays[retryCount]
+        retryCount += 1
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.retryTask = nil
+            self.sync()
         }
     }
 
     /// Called once the server answered the first match: the identifiers it carried are on the
     /// server, so the next sync does not send them again.
     func markSent(_ identifiers: DeviceIdentifiers, deviceID: String) {
-        let hashes = Self.changes(current: identifiers.encodedFields, sentHashes: [:]).hashes
+        let hashes = Self.changes(current: identifiers.encodedFields, unknown: [], sentHashes: [:]).hashes
         guard !hashes.isEmpty else { return }
         save(Sent(deviceID: deviceID, hashes: loadSent(deviceID: deviceID).merging(hashes) { _, new in new }))
     }
 
     /// The fields to send (a value, or `NSNull` to clear one sent before) and the hashes to store
-    /// once the server answered.
-    static func changes(current: [String: Data], sentHashes: [String: String]) -> (fields: [String: Any], hashes: [String: String]) {
+    /// once the server answered. An unknown field keeps its hash, so it is neither sent nor cleared.
+    static func changes(
+        current: [String: Data], unknown: Set<String>, sentHashes: [String: String]
+    ) -> (fields: [String: Any], hashes: [String: String]) {
         var fields: [String: Any] = [:]
         var hashes: [String: String] = [:]
         for (name, data) in current {
@@ -118,8 +169,12 @@ final class DeviceIdentifiersReporter {
                 fields[name] = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
             }
         }
-        for name in sentHashes.keys where current[name] == nil {
-            fields[name] = NSNull()
+        for (name, sentHash) in sentHashes where current[name] == nil {
+            if unknown.contains(name) {
+                hashes[name] = sentHash
+            } else {
+                fields[name] = NSNull()
+            }
         }
         return (fields, hashes)
     }

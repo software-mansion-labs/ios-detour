@@ -162,17 +162,50 @@ enum AttributionMode {
 
     /// The identifiers for a request of this package: none for `core` or without a provider.
     static func deviceIdentifiers(for sdkPackage: SdkPackage) -> DeviceIdentifiers {
-        deviceIdentifiers(for: sdkPackage, adNetworkSharing: ConsentGate.decision(for: DetourPurpose.adNetworkSharing))
+        let store = SdkConfigStore.shared
+        return deviceIdentifiers(
+            for: sdkPackage,
+            adNetworkSharing: ConsentGate.decision(for: DetourPurpose.adNetworkSharing),
+            config: store.isKnown ? store.current : nil
+        )
     }
 
-    // The advertising ID is only for postbacks to ad networks, so it needs that purpose, not attribution.
-    static func deviceIdentifiers(for sdkPackage: SdkPackage, adNetworkSharing: GateDecision) -> DeviceIdentifiers {
+    // PROVISIONAL: each identifier is read only once the Detour server turns it on for the app, so a
+    // legal answer that comes later changes a flag, not the SDK.
+    static let readAdvertisingIDFlag = "read_advertising_id"
+
+    // The advertising ID is only for postbacks to ad networks, so it needs that purpose, not
+    // attribution. `config` is nil before the first `sdk/config` answer, when the flags are not known.
+    static func deviceIdentifiers(for sdkPackage: SdkPackage, adNetworkSharing: GateDecision, config: SdkConfig?) -> DeviceIdentifiers {
         guard sdkPackage == .mmp, let provider else { return .none }
         var identifiers = DeviceIdentifiers.none
-        if adNetworkSharing == .send {
+        switch readDecision(flag: readAdvertisingIDFlag, gate: adNetworkSharing, config: config) {
+        case .read:
             identifiers.advertisingID = provider.advertisingID().map(AdvertisingID.idfa)
+        case .skip:
+            break
+        case .unknown:
+            identifiers.unknownFields.insert(DeviceIdentifiers.advertisingIDField)
         }
         return identifiers
+    }
+
+    enum ReadDecision {
+        case read
+        /// Known to be off (no consent, the flag is off), so the server clears what it has.
+        case skip
+        /// The gate waits or the flags are not known yet, so the server keeps what it has.
+        case unknown
+    }
+
+    static func readDecision(flag: String, gate: GateDecision, config: SdkConfig?) -> ReadDecision {
+        switch gate {
+        case .wait: return .unknown
+        case .drop: return .skip
+        case .send:
+            guard let config else { return .unknown }
+            return config.isOn(flag) ? .read : .skip
+        }
     }
 
     // A conversion logged before `start()` or while the gate waits is kept until the provider starts,
