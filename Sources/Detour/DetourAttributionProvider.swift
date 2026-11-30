@@ -12,14 +12,15 @@ public protocol DetourAttributionProvider: AnyObject, Sendable {
     /// The IDFA, or `nil` when the user did not allow tracking. The SDK sends it only with consent
     /// to `DetourPurpose.adNetworkSharing`.
     func advertisingID() -> String?
-    /// The IDFV, or `nil` when the app turned it off. The SDK sends it only with consent to
-    /// `DetourPurpose.attribution` and when the Detour server turns it on for the app.
-    @MainActor func vendorID() -> String?
+    /// The IDFV, or `nil` when the app turned it off. Throws while iOS does not have it yet (after a
+    /// restart, before the first unlock), so the SDK keeps the IDFV the server has. The SDK sends it
+    /// only with consent to `DetourPurpose.attribution` and when the Detour server turns it on.
+    @MainActor func vendorID() throws -> String?
 }
 
 extension DetourAttributionProvider {
     public func advertisingID() -> String? { nil }
-    @MainActor public func vendorID() -> String? { nil }
+    @MainActor public func vendorID() throws -> String? { nil }
 }
 
 /// A response to a GET that sends the last `ETag` as `If-None-Match`.
@@ -192,8 +193,17 @@ enum AttributionMode {
         case .unknown:
             identifiers.unknownFields.insert(DeviceIdentifiers.advertisingIDField)
         }
-        if config?.isOn(readIDFVFlag) == true {
-            identifiers.idfv = provider.vendorID()
+        switch readDecision(flag: readIDFVFlag, gate: .send, config: config) {
+        case .read:
+            do {
+                identifiers.idfv = try provider.vendorID()
+            } catch {
+                identifiers.unknownFields.insert(DeviceIdentifiers.idfvField)
+            }
+        case .skip:
+            break
+        case .unknown:
+            identifiers.unknownFields.insert(DeviceIdentifiers.idfvField)
         }
         return identifiers
     }

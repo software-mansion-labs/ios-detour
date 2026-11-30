@@ -8,7 +8,11 @@ final class DeviceIdentifiersTests: XCTestCase {
         func didLogConversion(_ conversion: DetourConversion) {}
         func attributionToken() async -> String? { nil }
         func advertisingID() -> String? { "6d92078a-8246-4ba4-ae5b-76104861e7dc" }
-        func vendorID() -> String? { "0f3c2b1a-1111-4222-8333-944455556666" }
+        var isIDFVAvailable = true
+        func vendorID() throws -> String? {
+            guard isIDFVAvailable else { throw CancellationError() }
+            return "0f3c2b1a-1111-4222-8333-944455556666"
+        }
     }
 
     private let idfa = AdvertisingID.idfa("6d92078a-8246-4ba4-ae5b-76104861e7dc")
@@ -32,11 +36,11 @@ final class DeviceIdentifiersTests: XCTestCase {
         AttributionMode.register(Provider())
 
         let waiting = AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .wait, config: flagOn)
+        XCTAssertNil(waiting.advertisingID)
+        XCTAssertEqual(waiting.unknownFields, ["advertising_id"])
+
         let noConfig = AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .send, config: nil)
-        for identifiers in [waiting, noConfig] {
-            XCTAssertNil(identifiers.advertisingID)
-            XCTAssertEqual(identifiers.unknownFields, ["advertising_id"])
-        }
+        XCTAssertEqual(noConfig, DeviceIdentifiers(unknownFields: ["advertising_id", "idfv"]))
     }
 
     func testCoreSendsNoIdentifiers() {
@@ -54,6 +58,17 @@ final class DeviceIdentifiersTests: XCTestCase {
             "0f3c2b1a-1111-4222-8333-944455556666"
         )
         XCTAssertNil(AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .send, config: flagOn).idfv)
+    }
+
+    func testAnIDFVIOSDoesNotHaveYetStaysOnTheServer() {
+        let provider = Provider()
+        provider.isIDFVAvailable = false
+        AttributionMode.register(provider)
+
+        let idfvOn = SdkConfig(schemaVersion: 1, consentGateDefaults: [:], featureFlags: ["read_idfv": true])
+        let identifiers = AttributionMode.deviceIdentifiers(for: .mmp, adNetworkSharing: .drop, config: idfvOn)
+        XCTAssertNil(identifiers.idfv)
+        XCTAssertEqual(identifiers.unknownFields, ["idfv"])
     }
 
     func testTheIDFVGoesAsAString() throws {

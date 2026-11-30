@@ -244,10 +244,10 @@ final class AdvertisingIDTests: XCTestCase {
     }
 
     @MainActor
-    func testAnAppForChildrenReadsNoIDFA() {
+    func testAnAppForChildrenReadsNoIDFA() throws {
         let attribution = DetourAttribution(store: ConversionValueStore(), updater: ApplePostbackUpdater(), isChildDirected: true)
         XCTAssertNil(attribution.advertisingID())
-        XCTAssertNil(attribution.vendorID())
+        XCTAssertNil(try attribution.vendorID())
     }
 
     func testTheIDFAIsSentLowercase() throws {

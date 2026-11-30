@@ -117,9 +117,14 @@ public final class DetourAttribution: DetourAttributionProvider {
         return Self.advertisingID(from: ASIdentifierManager.shared().advertisingIdentifier)
     }
 
-    public func vendorID() -> String? {
-        readsIDFV && !isChildDirected ? UIDevice.current.identifierForVendor?.uuidString.lowercased() : nil
+    public func vendorID() throws -> String? {
+        guard readsIDFV, !isChildDirected else { return nil }
+        // Nil after a restart before the first unlock; Apple says to read it again later.
+        guard let id = UIDevice.current.identifierForVendor else { throw IDFVUnavailable() }
+        return id.uuidString.lowercased()
     }
+
+    struct IDFVUnavailable: Error {}
 
     private nonisolated static let zeroAdvertisingID = UUID(uuidString: "00000000-0000-0000-0000-000000000000")
 
