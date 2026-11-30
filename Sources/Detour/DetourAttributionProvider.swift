@@ -9,6 +9,13 @@ public protocol DetourAttributionProvider: AnyObject, Sendable {
     @MainActor func didLogConversion(_ conversion: DetourConversion)
     /// The Apple Search Ads token for deferred link matching, or `nil` when there is none.
     func attributionToken() async -> String?
+    /// The IDFA, or `nil` when the user did not allow tracking. The SDK sends it only with consent
+    /// to `DetourPurpose.adNetworkSharing`.
+    func advertisingID() -> String?
+}
+
+extension DetourAttributionProvider {
+    public func advertisingID() -> String? { nil }
 }
 
 /// A response to a GET that sends the last `ETag` as `If-None-Match`.
@@ -150,6 +157,54 @@ enum AttributionMode {
                 try? await Task.sleep(nanoseconds: timeoutNanoseconds)
                 first.resume(nil)
             }
+        }
+    }
+
+    /// The identifiers for a request of this package: none for `core` or without a provider.
+    static func deviceIdentifiers(for sdkPackage: SdkPackage) -> DeviceIdentifiers {
+        let store = SdkConfigStore.shared
+        return deviceIdentifiers(
+            for: sdkPackage,
+            adNetworkSharing: ConsentGate.decision(for: DetourPurpose.adNetworkSharing),
+            config: store.isKnown ? store.current : nil
+        )
+    }
+
+    // PROVISIONAL: each identifier is read only once the Detour server turns it on for the app, so a
+    // legal answer that comes later changes a flag, not the SDK.
+    static let readAdvertisingIDFlag = "read_advertising_id"
+
+    // The advertising ID is only for postbacks to ad networks, so it needs that purpose, not
+    // attribution. `config` is nil before the first `sdk/config` answer, when the flags are not known.
+    static func deviceIdentifiers(for sdkPackage: SdkPackage, adNetworkSharing: GateDecision, config: SdkConfig?) -> DeviceIdentifiers {
+        guard sdkPackage == .mmp, let provider else { return .none }
+        var identifiers = DeviceIdentifiers.none
+        switch readDecision(flag: readAdvertisingIDFlag, gate: adNetworkSharing, config: config) {
+        case .read:
+            identifiers.advertisingID = provider.advertisingID().map(AdvertisingID.idfa)
+        case .skip:
+            break
+        case .unknown:
+            identifiers.unknownFields.insert(DeviceIdentifiers.advertisingIDField)
+        }
+        return identifiers
+    }
+
+    enum ReadDecision {
+        case read
+        /// Known to be off (no consent, the flag is off), so the server clears what it has.
+        case skip
+        /// The gate waits or the flags are not known yet, so the server keeps what it has.
+        case unknown
+    }
+
+    static func readDecision(flag: String, gate: GateDecision, config: SdkConfig?) -> ReadDecision {
+        switch gate {
+        case .wait: return .unknown
+        case .drop: return .skip
+        case .send:
+            guard let config else { return .unknown }
+            return config.isOn(flag) ? .read : .skip
         }
     }
 

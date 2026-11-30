@@ -32,6 +32,15 @@ final class SdkConfigTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
     }
 
+    func testFeatureFlagsAreReadAndAMissingOneIsOff() throws {
+        let config = try XCTUnwrap(SdkConfig(json: Data(#"{"schema_version":1,"consent_gate_default":{},"feature_flags":{"read_advertising_id":true}}"#.utf8)))
+        XCTAssertTrue(config.isOn("read_advertising_id"))
+        XCTAssertFalse(config.isOn("read_app_set_id"))
+
+        let withoutFlags = try XCTUnwrap(SdkConfig(json: Data(#"{"schema_version":1,"consent_gate_default":{}}"#.utf8)))
+        XCTAssertFalse(withoutFlags.isOn("read_advertising_id"))
+    }
+
     func testEveryGateIsClosedUntilTheFirstFetchEnds() {
         let store = SdkConfigStore(defaults: defaults)
         XCTAssertFalse(store.isKnown)
