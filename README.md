@@ -283,10 +283,10 @@ See the [analytics docs](https://detour.swmansion.com/docs/) for the full event 
 
 ## Experiments and feature flags
 
-`DetourExperiments` runs A/B/n experiments and feature flags from the remote config you set up in the Detour dashboard. It is a separate product of this package, so apps that do not use it do not ship it.
+`DetourExperiments` runs A/B/n experiments and feature flags from the remote config you set up in the Detour dashboard. It is a separate product of this package, so apps that do not use it do not ship it. It is available from 1.3.0.
 
 - **Swift Package Manager:** add the `DetourExperiments` product to your app target next to `Detour`.
-- **CocoaPods:** add `pod 'DetourExperiments'` with the same version as `pod 'Detour'`.
+- **CocoaPods:** add `pod 'DetourExperiments'` with the same version as `pod 'Detour'`, 1.3.0 or newer.
 
 It reads the device ID through `Detour.deviceID()`, so both SDKs send the same ID for one device and outcomes join their exposures. Detour is the only SDK that writes that ID.
 
@@ -336,7 +336,7 @@ paywall.logOutcome("purchase", value: 9.99)
 - The variants of a launch are fixed once its session starts, so a variant never changes in front of the user. A newer remote config, fetched at launch and whenever the app comes back to the foreground, takes effect from the next cold start.
 - On the first launch the session waits for the remote config for up to `firstLaunchTimeout` (0.4 s by default). Until then every result is a default, with `isResolved == false`. To hold a splash screen until the variants are known, observe `DetourExperiments.shared.isReady` (it is `@Published`) or `await DetourExperiments.shared.waitUntilReady()`.
 - An exposure is logged the first time you read a result, once per launch for each assignment. Pass `exposure: .manual` to log it yourself with `result.logExposure()`. Only devices in a variant group log one: no exposure is sent for a default, a paused experiment, or a device outside the audience or the rollout.
-- Outcomes are Detour App Events: a metric name must match `^[a-z0-9_]{1,64}$`, `value` must be finite and `step` an integer from 1 to 50.
+- Outcomes are Detour App Events: a metric name must match `^[a-z0-9_]{1,64}$`, `value` must be finite and `step` an integer from 1 to 50. Names that start with `af_` or `dt_`, and `opened_via_universal_link`, are reserved. An outcome that breaks a rule is dropped, with an error in the console in debug builds.
 - Exposures and outcomes are stored until they are sent. Up to 500 of them are kept, for up to 7 days, and failed sends are retried with backoff, honouring `Retry-After`.
 
 ### Consent
@@ -352,6 +352,9 @@ await DetourExperiments.shared.clearData()
 ```
 
 `clearData()` drops the queued exposures and outcomes and the cached remote config. The device ID stays, as the Detour SDK owns it.
+
+- `setEnabled(false)` before `start(config:)` is kept: the SDK then starts off, whatever the config says.
+- Call `clearData()` after `start(config:)`. On a launch without consent, start with `enabled: false`, then clear.
 
 ### Debug builds
 
