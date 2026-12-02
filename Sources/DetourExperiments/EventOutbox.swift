@@ -56,7 +56,6 @@ final class LiveOutboxes {
     }
 }
 
-// A queue of events stored across launches, sent in batches, with backoff on failures.
 @MainActor
 final class EventOutbox {
     static let maxQueueSize = 500
@@ -143,7 +142,7 @@ final class EventOutbox {
         await startFlush()?.value
     }
 
-    // Cancels the retry and sends nothing more. The stored queue stays for the next launch.
+    // The stored queue stays for the next launch.
     func stop() {
         guard !stopped else { return }
         stopped = true
@@ -157,7 +156,6 @@ final class EventOutbox {
         live?.add(self)
     }
 
-    // Drops every pending item, in memory and in storage, and cancels the retry.
     func clear() {
         clears += 1
         queue = []

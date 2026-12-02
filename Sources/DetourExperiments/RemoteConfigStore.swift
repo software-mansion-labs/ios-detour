@@ -13,7 +13,6 @@ public struct DetourRemoteConfigRefreshResult: Sendable, Equatable {
     public let config: DetourRemoteConfig?
 }
 
-// The cached remote config, the fetch that refreshes it, and whether the first fetch has finished.
 @MainActor
 final class RemoteConfigStore {
     static let requestTimeout: TimeInterval = 8
@@ -54,7 +53,6 @@ final class RemoteConfigStore {
         for listener in Array(listeners.values) { listener() }
     }
 
-    // Selects the cache of the App and reads it back from storage once.
     func bind(appID: String?, storage: ExperimentsStorage) {
         let key = ExperimentsConstants.remoteConfigKey(appID: appID)
         if key != storageKey {

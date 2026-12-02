@@ -9,8 +9,7 @@ public class Detour {
     /// The device ID Detour sends with its events, created and stored on the first call.
     ///
     /// Detour Experiments reads the ID through this, so Detour is the only SDK that ever writes it,
-    /// and both SDKs send the same ID for one device. When the attribution identity store lands,
-    /// this should return the ID from that store.
+    /// and both SDKs send the same ID for one device.
     public static func deviceID() -> String {
         DeviceIDPersistence.shared.prepareDeviceID()
     }

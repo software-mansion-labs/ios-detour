@@ -18,6 +18,7 @@ public struct DetourExperiment: DetourDeclaration, Hashable {
     public let key: String
     public let variants: [String]
     public let exposure: DetourExposureMode
+    /// The outcome metrics the experiment reports. The SDK does not send or check them.
     public let metrics: [String]
     public let payloads: [String: [String: DetourJSON]]
 

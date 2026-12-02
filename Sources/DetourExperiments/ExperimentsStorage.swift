@@ -33,7 +33,6 @@ final class UserDefaultsExperimentsStorage: ExperimentsStorage {
 final class DeviceIDSource {
     private let readDetourID: @MainActor () -> String
     private var id: String?
-    private var persisted = false
 
     init(readDetourID: @escaping @MainActor () -> String = { Detour.deviceID() }) {
         self.readDetourID = readDetourID
@@ -44,7 +43,6 @@ final class DeviceIDSource {
         let detourID = readDetourID()
         if Self.isGUID(detourID) {
             id = detourID.lowercased()
-            persisted = true
         } else {
             ExperimentsLogger.warnOnceInDev(
                 "device-id-owned-by-detour",
@@ -52,14 +50,8 @@ final class DeviceIDSource {
                     "and its exposures will not join the events Detour logs for this device."
             )
             id = generateUUID()
-            persisted = false
         }
         return id!
-    }
-
-    // An ID that lives only in memory is never returned.
-    var persistedID: String? {
-        persisted ? id : nil
     }
 
     static func isGUID(_ value: String) -> Bool {
