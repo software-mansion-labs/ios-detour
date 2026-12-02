@@ -177,7 +177,8 @@ public final class DetourExperiments: ObservableObject {
         }
         self.config = config
         registeredKeys = Set(config.registry.map(\.key))
-        enabled = config.enabled
+        // A `setEnabled(false)` made before the start is kept: consent may be known before the config is.
+        enabled = enabled && config.enabled
         foregroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification,
             object: nil,
@@ -194,6 +195,8 @@ public final class DetourExperiments: ObservableObject {
     /// While off, every experiment returns its control variant, every flag its default, and nothing
     /// is stored, fetched or sent. Turning it on starts the session of this launch. To also drop
     /// the data already stored, call `clearData()` after turning it off.
+    ///
+    /// Turned off before `start(config:)`, the SDK starts off, whatever the config says.
     public func setEnabled(_ enabled: Bool) {
         guard enabled != self.enabled else { return }
         self.enabled = enabled
@@ -289,7 +292,16 @@ public final class DetourExperiments: ObservableObject {
 
     /// Drops the queued exposures and outcomes and the cached remote config, for withdrawn consent.
     /// Call `setEnabled(false)` first. The device ID stays: the Detour SDK owns it.
+    ///
+    /// Call it after `start(config:)`: the cached remote config is stored under the App ID. On a
+    /// launch without consent, start with `enabled: false`, then clear.
     public func clearData() async {
+        if config == nil {
+            ExperimentsLogger.warn(
+                "clearData() was called before start(config:), so the cached remote config stays. " +
+                    "Call start(config:) with enabled: false first."
+            )
+        }
         // A refresh in flight would store its config after the clear. A request gives up after 8 s.
         await remoteConfig.whenRefreshSettles()
         liveOutboxes.clearAll()
