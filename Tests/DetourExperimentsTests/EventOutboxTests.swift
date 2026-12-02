@@ -153,11 +153,12 @@ final class EventOutboxTests: XCTestCase {
 
     func testCapsTheRetryAfterAtAnHour() async {
         let outbox = makeOutbox()
-        replies = [.failed(retryable: true, error: "429", retryAfterMs: 5 * 60 * 60_000)]
+        let hourMs: Double = 3_600_000
+        replies = [.failed(retryable: true, error: "429", retryAfterMs: 5 * hourMs)]
         outbox.enqueue(item(1))
         await outbox.flush()
 
-        XCTAssertEqual(scheduler.delays, [60 * 60_000])
+        XCTAssertEqual(scheduler.delays, [hourMs])
     }
 
     func testARetryThatIsDueRunsOnTheNextFlush() async {
