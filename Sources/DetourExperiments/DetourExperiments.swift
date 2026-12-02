@@ -121,6 +121,8 @@ public final class DetourExperiments: ObservableObject {
     private var registeredKeys: Set<String> = []
     private var warnedUnregistered: Set<String> = []
     private var enabled = true
+    // A consent choice made before the start. It is the user's, so it wins over `config.enabled`.
+    private var enabledBeforeStart: Bool?
     private(set) var session: ExperimentsSession?
     private(set) var sink: EventSink?
     private var sentExposures: Set<String> = []
@@ -177,8 +179,7 @@ public final class DetourExperiments: ObservableObject {
         }
         self.config = config
         registeredKeys = Set(config.registry.map(\.key))
-        // A `setEnabled(false)` made before the start is kept: consent may be known before the config is.
-        enabled = enabled && config.enabled
+        enabled = enabledBeforeStart ?? config.enabled
         foregroundObserver = NotificationCenter.default.addObserver(
             forName: UIApplication.willEnterForegroundNotification,
             object: nil,
@@ -196,13 +197,15 @@ public final class DetourExperiments: ObservableObject {
     /// is stored, fetched or sent. Turning it on starts the session of this launch. To also drop
     /// the data already stored, call `clearData()` after turning it off.
     ///
-    /// Turned off before `start(config:)`, the SDK starts off, whatever the config says.
+    /// Called before `start(config:)`, it is remembered and wins over `enabled` in the config.
     public func setEnabled(_ enabled: Bool) {
+        guard config != nil else {
+            enabledBeforeStart = enabled
+            return
+        }
         guard enabled != self.enabled else { return }
         self.enabled = enabled
-        if config != nil {
-            enabled ? activate() : deactivate()
-        }
+        enabled ? activate() : deactivate()
         updateReady()
         objectWillChange.send()
     }

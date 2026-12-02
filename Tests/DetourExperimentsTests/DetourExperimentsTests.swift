@@ -247,6 +247,17 @@ final class DetourExperimentsTests: XCTestCase {
         XCTAssertTrue(storage.reads.isEmpty)
     }
 
+    func testTurnedOnBeforeTheStartItStartsTheSession() async {
+        replyWithRules()
+        let experiments = makeExperiments()
+        experiments.setEnabled(true)
+        experiments.start(config: config(enabled: false))
+
+        XCTAssertFalse(experiments.isReady)
+        await experiments.waitUntilReady()
+        XCTAssertEqual(experiments.experiment(promo).variant, "B")
+    }
+
     func testOffAgainStopsFetchingAndOnAgainUsesTheSessionOfThisLaunch() async {
         replyWithRules()
         let experiments = makeExperiments()

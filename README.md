@@ -353,7 +353,7 @@ await DetourExperiments.shared.clearData()
 
 `clearData()` drops the queued exposures and outcomes and the cached remote config. The device ID stays, as the Detour SDK owns it.
 
-- `setEnabled(false)` before `start(config:)` is kept: the SDK then starts off, whatever the config says.
+- `setEnabled(_:)` called before `start(config:)` is remembered and wins over `enabled` in the config.
 - Call `clearData()` after `start(config:)`. On a launch without consent, start with `enabled: false`, then clear.
 
 ### Debug builds
