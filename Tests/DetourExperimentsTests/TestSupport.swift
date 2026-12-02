@@ -5,13 +5,15 @@ import XCTest
 final class InMemoryStorage: ExperimentsStorage {
     private(set) var values: [String: String] = [:]
     private(set) var writes: [String] = []
+    private(set) var reads: [String] = []
 
     init(_ values: [String: String] = [:]) {
         self.values = values
     }
 
     func string(forKey key: String) -> String? {
-        values[key]
+        reads.append(key)
+        return values[key]
     }
 
     func set(_ value: String, forKey key: String) {

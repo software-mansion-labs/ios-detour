@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import DetourExperiments
 
@@ -228,6 +229,45 @@ final class DetourExperimentsTests: XCTestCase {
         try? await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertTrue(StubURLProtocol.allRequests.isEmpty)
         XCTAssertTrue(storage.writes.isEmpty)
+        XCTAssertTrue(storage.reads.isEmpty)
+    }
+
+    func testTurnedOffBeforeTheStartItStaysOff() async {
+        replyWithRules()
+        let experiments = makeExperiments()
+        experiments.setEnabled(false)
+        experiments.start(config: config())
+
+        XCTAssertTrue(experiments.isReady)
+        XCTAssertEqual(experiments.experiment(promo).source, .default)
+
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertTrue(StubURLProtocol.allRequests.isEmpty)
+        XCTAssertTrue(storage.writes.isEmpty)
+        XCTAssertTrue(storage.reads.isEmpty)
+    }
+
+    func testOffAgainStopsFetchingAndOnAgainUsesTheSessionOfThisLaunch() async {
+        replyWithRules()
+        let experiments = makeExperiments()
+        experiments.start(config: config())
+        await experiments.waitUntilReady()
+        XCTAssertEqual(experiments.experiment(promo).variant, "B")
+        await experiments.flush()
+
+        experiments.setEnabled(false)
+        let requestsWhileOn = StubURLProtocol.allRequests.count
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        let refresh = await experiments.refreshRemoteConfig()
+        try? await Task.sleep(nanoseconds: 200_000_000)
+
+        XCTAssertFalse(refresh.changed)
+        XCTAssertEqual(StubURLProtocol.allRequests.count, requestsWhileOn)
+        XCTAssertEqual(experiments.experiment(promo).source, .default)
+
+        experiments.setEnabled(true)
+        XCTAssertTrue(experiments.isReady)
+        XCTAssertEqual(experiments.experiment(promo).variant, "B")
     }
 
     func testALaterOptInStartsTheSession() async {
@@ -273,6 +313,84 @@ final class DetourExperimentsTests: XCTestCase {
         XCTAssertNil(storage.values["detour-experiments:remote_config:app"])
         XCTAssertNil(storage.values[ExperimentsConstants.exposureOutboxKey])
         XCTAssertNil(storage.values[ExperimentsConstants.outcomeOutboxKey])
+    }
+
+    private let storedConfigKey = "detour-experiments:remote_config:app"
+
+    private func storeDataOfAnEarlierLaunch() {
+        storage.set(remoteConfigJSON(version: 2), forKey: storedConfigKey)
+        storage.set(DetourJSON.array([]).encodedString(), forKey: ExperimentsConstants.exposureOutboxKey)
+        storage.set(DetourJSON.array([]).encodedString(), forKey: ExperimentsConstants.outcomeOutboxKey)
+    }
+
+    private func assertNoStoredData(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertNil(storage.values[storedConfigKey], file: file, line: line)
+        XCTAssertNil(storage.values[ExperimentsConstants.exposureOutboxKey], file: file, line: line)
+        XCTAssertNil(storage.values[ExperimentsConstants.outcomeOutboxKey], file: file, line: line)
+    }
+
+    func testClearDataAfterAFetchThatFailsDropsTheStoredData() async {
+        StubURLProtocol.reply(
+            to: ExperimentsConstants.remoteConfigURL,
+            with: .init(delay: 0.3, failure: .notConnectedToInternet)
+        )
+        storeDataOfAnEarlierLaunch()
+        let experiments = makeExperiments()
+        experiments.start(config: config(firstLaunchTimeout: 0))
+        experiments.setEnabled(false)
+
+        await experiments.clearData()
+
+        XCTAssertNil(experiments.remoteConfig.cached)
+        assertNoStoredData()
+    }
+
+    func testClearDataWithNoFetchInFlightDropsTheStoredData() async {
+        storeDataOfAnEarlierLaunch()
+        let experiments = makeExperiments()
+        experiments.start(config: config(enabled: false))
+
+        await experiments.clearData()
+
+        assertNoStoredData()
+        XCTAssertTrue(StubURLProtocol.allRequests.isEmpty)
+    }
+
+    func testClearDataKeepsTheDeviceIDAndTheSession() async {
+        replyWithRules()
+        storage.set(deviceID, forKey: "Detour_deviceId")
+        let experiments = makeExperiments()
+        experiments.start(config: config())
+        await experiments.waitUntilReady()
+        await experiments.flush()
+
+        experiments.setEnabled(false)
+        await experiments.clearData()
+
+        XCTAssertEqual(storage.values["Detour_deviceId"], deviceID)
+        XCTAssertEqual(experiments.session?.deviceID, deviceID)
+        experiments.setEnabled(true)
+        XCTAssertTrue(experiments.isReady)
+    }
+
+    func testDropsAnOutcomeWithAReservedNameBeforeItIsQueued() async {
+        replyWithRules()
+        let manualPromo = DetourExperiment(key: "promo", exposure: .manual)
+        let experiments = makeExperiments()
+        experiments.start(config: config())
+        await experiments.waitUntilReady()
+
+        let result = experiments.experiment(manualPromo)
+        for metric in ["af_purchase", "dt_purchase", "opened_via_universal_link", "Purchase"] {
+            result.logOutcome(metric)
+            XCTAssertEqual(experiments.pendingEventCount, 0, metric)
+        }
+        await experiments.flush()
+        XCTAssertTrue(StubURLProtocol.requests(to: ExperimentsConstants.appEventsURL).isEmpty)
+
+        result.logOutcome("purchase")
+        await experiments.flush()
+        XCTAssertEqual(appEvents.map { $0["event_name"] }, [.string("purchase")])
     }
 
     func testCustomOnLogEventGetsEachExposureOnce() async {

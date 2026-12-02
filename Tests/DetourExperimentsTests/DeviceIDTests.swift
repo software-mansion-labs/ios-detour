@@ -5,9 +5,7 @@ import XCTest
 @MainActor
 final class DeviceIDTests: XCTestCase {
     func testUsesTheDeviceIDOfTheDetourSDK() {
-        let source = DeviceIDSource()
-        XCTAssertEqual(source.resolve(), Detour.deviceID())
-        XCTAssertEqual(source.persistedID, Detour.deviceID())
+        XCTAssertEqual(DeviceIDSource().resolve(), Detour.deviceID())
     }
 
     func testLowercasesTheIDDetourReturns() {
@@ -15,7 +13,7 @@ final class DeviceIDTests: XCTestCase {
         XCTAssertEqual(source.resolve(), "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
     }
 
-    func testAnInvalidIDFromDetourGivesAnIDInMemoryThatIsNotPeeked() {
+    func testAnInvalidIDFromDetourGivesOneIDInMemory() {
         var reads = 0
         let source = DeviceIDSource(readDetourID: {
             reads += 1
@@ -25,10 +23,10 @@ final class DeviceIDTests: XCTestCase {
         XCTAssertTrue(DeviceIDSource.isGUID(id))
         XCTAssertEqual(source.resolve(), id)
         XCTAssertEqual(reads, 1)
-        XCTAssertNil(source.persistedID)
     }
 
-    func testNeverWritesTheDeviceIDKeyOfDetour() {
+    func testNeverWritesTheDeviceIDKeyOfDetour() async {
+        StubURLProtocol.reset()
         let storage = InMemoryStorage()
         let experiments = DetourExperiments(
             storage: storage,
@@ -36,8 +34,13 @@ final class DeviceIDTests: XCTestCase {
             deviceIDs: DeviceIDSource(readDetourID: { "00000000-0000-4000-8000-000000000001" }),
             isDevBuild: false
         )
-        experiments.start(config: DetourExperimentsConfig(apiKey: "key", appID: "app"))
+        experiments.start(config: DetourExperimentsConfig(apiKey: "key", appID: "app", firstLaunchTimeout: 0))
+        await experiments.waitUntilReady()
+        experiments.experiment(DetourExperiment(key: "promo")).logOutcome("purchase")
+        await experiments.flush()
+
         XCTAssertFalse(storage.writes.contains("Detour_deviceId"))
+        XCTAssertNil(storage.values["Detour_deviceId"])
         StubURLProtocol.reset()
     }
 }
