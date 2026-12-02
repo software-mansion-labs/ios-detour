@@ -2,7 +2,6 @@ import Foundation
 
 // Copy of the backend schema; change both together.
 private let maxOutcomeStep = 50
-private let appEventNamePattern = "^[a-z0-9_]{1,64}$"
 
 private let isoFormatter: ISO8601DateFormatter = {
     let formatter = ISO8601DateFormatter()
@@ -57,7 +56,6 @@ func isSendableExposure(_ stored: DetourJSON) -> Bool {
     return source == "devOverride" || source == "override"
 }
 
-// Sends exposures to Detour Experiments and outcomes as Detour App Events, each through its own outbox.
 @MainActor
 final class EventSink {
     static let exposureBatchSize = 50
@@ -183,10 +181,11 @@ final class EventSink {
     }
 
     private func enqueue(_ outcome: DetourOutcomeEvent, isDev: Bool) {
-        guard outcome.metric.range(of: appEventNamePattern, options: .regularExpression) != nil else {
+        // Checked before queueing: the server refuses such a name, and a retry would not help.
+        if let problem = EventNames.problem(outcome.metric) {
             if isDevBuild {
                 ExperimentsLogger.error(
-                    "Outcome \"\(outcome.metric)\" dropped: outcomes are App Events; metric names must match ^[a-z0-9_]{1,64}$."
+                    "Outcome \"\(outcome.metric)\" dropped: outcomes are App Events, and \(problem)."
                 )
             }
             return
