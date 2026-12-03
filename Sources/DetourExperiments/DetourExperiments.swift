@@ -428,6 +428,7 @@ public final class DetourExperiments: ObservableObject {
 
     private func deactivate() {
         cancelLaunch()
+        remoteConfig.pause()
         sink?.stop()
         sink = nil
     }

@@ -311,6 +311,24 @@ final class DetourExperimentsTests: XCTestCase {
         XCTAssertTrue(StubURLProtocol.requests(to: ExperimentsConstants.appEventsURL).isEmpty)
     }
 
+    func testAFetchInFlightStoresNothingOnceTurnedOff() async {
+        replyWithRules(delay: 0.3)
+        let experiments = makeExperiments()
+        experiments.start(config: config())
+        experiments.setEnabled(false)
+
+        await experiments.remoteConfig.whenRefreshSettles()
+
+        XCTAssertNil(experiments.remoteConfig.cached)
+        XCTAssertNil(storage.values[storedConfigKey])
+
+        // The dropped request does not count as the fetch of this launch, so an opt-in fetches again.
+        experiments.setEnabled(true)
+        await experiments.waitUntilReady()
+        XCTAssertEqual(experiments.experiment(promo).variant, "B")
+        XCTAssertEqual(StubURLProtocol.requests(to: ExperimentsConstants.remoteConfigURL).count, 2)
+    }
+
     func testClearDataWaitsForAFetchInFlightAndDropsTheStoredData() async {
         replyWithRules(delay: 0.3)
         storage.set(DetourJSON.array([]).encodedString(), forKey: ExperimentsConstants.outcomeOutboxKey)

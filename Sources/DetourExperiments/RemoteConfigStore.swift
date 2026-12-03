@@ -28,6 +28,8 @@ final class RemoteConfigStore {
     private(set) var fetchSettled = false
     private(set) var storageRead = false
     private var inflight: Task<DetourRemoteConfigRefreshResult, Never>?
+    // Consent was withdrawn: a request still in flight must store nothing when it answers.
+    private var paused = false
     private var failureStreak = false
     private var listeners: [UUID: () -> Void] = [:]
 
@@ -61,10 +63,16 @@ final class RemoteConfigStore {
             storageRead = false
         }
         self.storage = storage
+        paused = false
         guard !storageRead else { return }
         apply(DetourRemoteConfig.parse(storage.string(forKey: key)))
         storageRead = true
         notify()
+    }
+
+    // Until the next `bind`.
+    func pause() {
+        paused = true
     }
 
     // Only a newer version replaces the cached config.
@@ -114,6 +122,11 @@ final class RemoteConfigStore {
         if let inflight { return inflight }
         let task = Task { @MainActor () -> DetourRemoteConfigRefreshResult in
             let outcome = await self.request(apiKey: apiKey, appID: appID, cache: cache)
+            // Not settled either, so the launch after a later opt-in fetches again.
+            if self.paused {
+                self.inflight = nil
+                return DetourRemoteConfigRefreshResult(changed: false, config: nil)
+            }
             // The session of this launch keeps its assignments; the next cold start gets the defaults.
             let changed = outcome.accessLost ? self.clear() : self.apply(outcome.config)
             self.markFetchSettled()
