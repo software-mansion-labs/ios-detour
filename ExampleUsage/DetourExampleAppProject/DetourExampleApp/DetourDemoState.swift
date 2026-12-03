@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import Detour
+import DetourExperiments
 
 @MainActor
 final class DetourDemoState: ObservableObject {
@@ -37,5 +38,23 @@ final class DetourDemoState: ObservableObject {
 
     func markInitialLinkResolved() {
         isResolvingInitialLink = false
+    }
+}
+
+// The experiments and flags this example reads. Create them in the Detour dashboard with the same keys.
+enum DemoExperiments {
+    static let paywallCopy = DetourExperiment(
+        key: "paywall_copy",
+        variants: ["A", "B"],
+        metrics: ["purchase"],
+        payloads: [
+            "A": ["title": .string("Go Premium")],
+            "B": ["title": .string("Unlock everything")],
+        ]
+    )
+    static let newCheckout = DetourFlag(key: "new_checkout")
+
+    static func config(apiKey: String, appID: String) -> DetourExperimentsConfig {
+        DetourExperimentsConfig(apiKey: apiKey, appID: appID, registry: [paywallCopy, newCheckout])
     }
 }

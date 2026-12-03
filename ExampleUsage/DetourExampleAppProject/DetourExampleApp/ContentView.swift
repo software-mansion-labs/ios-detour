@@ -1,10 +1,12 @@
 import SwiftUI
 import Detour
+import DetourExperiments
 
 // The SwiftUI example uses this file too.
 struct ContentView: View {
     let title: String
     @ObservedObject private var demoState = DetourDemoState.shared
+    @ObservedObject private var experiments = DetourExperiments.shared
 
     init(title: String) {
         self.title = title
@@ -67,6 +69,10 @@ struct ContentView: View {
 
                         Divider()
 
+                        experimentsSection
+
+                        Divider()
+
                         Text("Recent log")
                             .font(.headline)
 
@@ -80,6 +86,44 @@ struct ContentView: View {
                     .padding()
                 }
             }
+        }
+    }
+}
+
+extension ContentView {
+    // Reading a result logs its exposure once the variants of this launch are known.
+    @ViewBuilder
+    private var experimentsSection: some View {
+        let paywall = experiments.experiment(DemoExperiments.paywallCopy)
+        let checkout = experiments.flag(DemoExperiments.newCheckout)
+
+        Text("Experiments scenarios")
+            .font(.headline)
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Ready: \(experiments.isReady ? "yes" : "no")")
+            Text("paywall_copy: \(paywall.variant) (\(paywall.source.rawValue))")
+            Text("Title: \(paywall.payload?["title"]?.stringValue ?? "-")")
+            Text("new_checkout: \(checkout.isEnabled ? "on" : "off") (\(checkout.source.rawValue))")
+        }
+        .foregroundStyle(.secondary)
+
+        Button("Log outcome: purchase") {
+            paywall.logOutcome("purchase", value: 9.99)
+            demoState.appendLog("[experiments] purchase logged for paywall_copy \(paywall.variant)")
+        }
+
+        Button("Withdraw consent and clear data") {
+            experiments.setEnabled(false)
+            Task {
+                await experiments.clearData()
+                demoState.appendLog("[experiments] disabled and cleared")
+            }
+        }
+
+        Button("Give consent") {
+            experiments.setEnabled(true)
+            demoState.appendLog("[experiments] enabled")
         }
     }
 }
