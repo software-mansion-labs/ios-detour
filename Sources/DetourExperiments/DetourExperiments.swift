@@ -142,7 +142,8 @@ public final class DetourExperiments: ObservableObject {
     private convenience init() {
         self.init(
             storage: UserDefaultsExperimentsStorage(),
-            urlSession: URLSession(configuration: .default),
+            // Ephemeral: the default session keeps responses on disk, where `clearData()` cannot reach them.
+            urlSession: URLSession(configuration: .ephemeral),
             deviceIDs: DeviceIDSource(),
             isDevBuild: ExperimentsLogger.isDevBuild
         )
