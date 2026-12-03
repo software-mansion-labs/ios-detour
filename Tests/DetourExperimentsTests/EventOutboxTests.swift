@@ -228,6 +228,24 @@ final class EventOutboxTests: XCTestCase {
         XCTAssertEqual(outbox.droppedCount, 1)
     }
 
+    func testSkipsARejectionWhoseIndexIsNotAnInteger() async {
+        StubURLProtocol.reset()
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.reply(to: ExperimentsConstants.exposuresURL, with: .init(body: """
+        {"rejected":[{"index":1e300,"error":"too big"},{"index":0.5,"error":"a fraction"},{"index":1,"error":"bad variant"}]}
+        """))
+
+        let result = await postBatch(
+            session: StubURLProtocol.session(),
+            url: ExperimentsConstants.exposuresURL,
+            headers: [:],
+            events: [item(1), item(2)]
+        )
+
+        guard case let .delivered(rejected) = result else { return XCTFail("The batch was not delivered.") }
+        XCTAssertEqual(rejected, [1: "bad variant"])
+    }
+
     func testKeepsTheNewestFiveHundredEvents() async {
         let outbox = makeOutbox()
         replies = [.failed(retryable: true, error: "503", retryAfterMs: nil)]

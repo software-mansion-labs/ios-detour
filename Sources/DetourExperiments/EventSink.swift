@@ -260,8 +260,11 @@ private func readRejections(_ data: Data) -> [Int: String] {
     guard case let .array(rejected)? = DetourJSON.parse(data)?["rejected"] else { return [:] }
     var rejections: [Int: String] = [:]
     for item in rejected {
-        guard let index = item["index"]?.numberValue, let error = item["error"]?.stringValue else { continue }
-        rejections[Int(index)] = error
+        // `Int(_:)` traps on a number that is too large, so one that is not an integer is skipped.
+        guard let number = item["index"]?.numberValue, let index = Int(exactly: number),
+              let error = item["error"]?.stringValue
+        else { continue }
+        rejections[index] = error
     }
     return rejections
 }
