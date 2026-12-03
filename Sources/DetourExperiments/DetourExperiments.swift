@@ -69,10 +69,11 @@ public struct DetourExperimentResult {
         owner.requestExposure(for: declaration)
     }
 
-    /// Logs a metric of the experiment, against the variant of this result.
+    /// Logs a metric of the experiment, against the variant the device has when it is called.
+    /// That is the variant of this result, unless the result was read before `isReady`.
     @MainActor
     public func logOutcome(_ metric: String, value: Double? = nil, step: Int? = nil) {
-        owner.logOutcome(metric, value: value, step: step, key: declaration.key, variant: variant, source: source)
+        owner.logOutcome(metric, value: value, step: step, for: declaration)
     }
 }
 
@@ -366,14 +367,16 @@ public final class DetourExperiments: ObservableObject {
         )))
     }
 
-    func logOutcome(_ metric: String, value: Double?, step: Int?, key: String, variant: String, source: DetourAssignmentSource) {
+    // Resolved again, as for an exposure: a result read before the session started holds a default.
+    func logOutcome(_ metric: String, value: Double?, step: Int?, for declaration: DetourExperiment) {
+        let assignment = resolveAssignment(key: declaration.key, variants: declaration.variants, inputs: assignmentInputs)
         guard let event = buildOutcomeEvent(
             metric: metric,
             value: value,
             step: step,
-            experimentKey: key,
-            variant: variant,
-            source: source,
+            experimentKey: declaration.key,
+            variant: assignment.variant,
+            source: assignment.source,
             timestamp: Date()
         ) else { return }
         emit(.outcome(event))

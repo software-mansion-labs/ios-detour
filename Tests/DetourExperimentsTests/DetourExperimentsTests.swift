@@ -197,6 +197,23 @@ final class DetourExperimentsTests: XCTestCase {
         ]))
     }
 
+    func testAnOutcomeOfAResultReadBeforeTheSessionIsLoggedAgainstTheFinalVariant() async throws {
+        replyWithRules(delay: 0.3)
+        let experiments = makeExperiments()
+        experiments.start(config: config())
+
+        let early = experiments.experiment(promo)
+        XCTAssertEqual(early.variant, "A")
+        XCTAssertFalse(early.isResolved)
+
+        await experiments.waitUntilReady()
+        early.logOutcome("purchase")
+        await experiments.flush()
+
+        let event = try XCTUnwrap(appEvents.first)
+        XCTAssertEqual(event["data"]?["variant"], .string("B"))
+    }
+
     func testDropsAnOutcomeWithAnInvalidMetricValueOrStep() async {
         replyWithRules()
         let experiments = makeExperiments()
