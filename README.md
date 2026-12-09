@@ -25,7 +25,7 @@ Latest stable release: `1.2.0`
 ### Requirements
 
 - iOS 15.0+
-- Swift 5.5+
+- Swift 5.7+
 
 ### Swift Package Manager
 
