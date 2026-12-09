@@ -20,7 +20,7 @@ Sign up here: [https://godetour.dev/auth/signup](https://godetour.dev/auth/signu
 
 ## Installation
 
-Latest stable release: `1.2.0`
+Latest stable release: `1.3.0`
 
 ### Requirements
 
@@ -34,7 +34,7 @@ In Xcode, go to `File > Add Package Dependencies...`, enter the repository URL, 
 Or in `Package.swift`:
 
 ```swift
-.package(url: "https://github.com/software-mansion-labs/ios-detour", from: "1.2.0")
+.package(url: "https://github.com/software-mansion-labs/ios-detour", from: "1.3.0")
 ```
 
 ### CocoaPods
@@ -51,6 +51,12 @@ end
 ```
 
 Then run `pod install`.
+
+CocoaPods trunk is read-only, so versions from 1.3.0 on are not published there. To use them with CocoaPods, point the pod at the release tag:
+
+```ruby
+pod 'Detour', :git => 'https://github.com/software-mansion-labs/ios-detour.git', :tag => '1.3.0'
+```
 
 ## Usage
 
