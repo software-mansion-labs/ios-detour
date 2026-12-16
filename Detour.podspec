@@ -18,7 +18,7 @@ Pod::Spec.new do |s|
   }
 
   s.ios.deployment_target = '15.0'
-  s.swift_version         = '5.5'
+  s.swift_version         = '5.7'
 
   s.source_files = 'Sources/Detour/**/*.swift'
 
