@@ -14,6 +14,10 @@ let package = Package(
             name: "Detour",
             targets: ["Detour"]
         ),
+        .library(
+            name: "DetourExperiments",
+            targets: ["DetourExperiments"]
+        ),
     ],
     targets: [
         // Targets are the basic building blocks of a package, defining a module or a test suite.
@@ -24,9 +28,23 @@ let package = Package(
                 .copy("Resources/PrivacyInfo.xcprivacy"),
             ]
         ),
+        .target(
+            name: "DetourExperiments",
+            dependencies: ["Detour"],
+            resources: [
+                .copy("Resources/PrivacyInfo.xcprivacy"),
+            ]
+        ),
         .testTarget(
             name: "DetourTests",
             dependencies: ["Detour"]
+        ),
+        .testTarget(
+            name: "DetourExperimentsTests",
+            dependencies: ["DetourExperiments", "Detour"],
+            resources: [
+                .copy("Fixtures"),
+            ]
         ),
     ]
 )
